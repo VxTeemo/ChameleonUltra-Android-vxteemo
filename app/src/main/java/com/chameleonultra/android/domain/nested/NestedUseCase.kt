@@ -112,34 +112,19 @@ class NestedUseCase @Inject constructor(
         count: Int
     ): ByteArray {
         val buf = ByteArray(count * 8)
-        var off = 0
 
-        repeat(count) { i ->
-            emitProgressCollecting(targetSector, targetKeyType, i + 1)
-
-            // NOTE: command id is currently hardcoded in NestedAttack placeholder (0x2006).
-            // We keep it here until a proper ChameleonCommands constant is added.
-            bleRepository.sendCommand(0x2006, data = byteArrayOf(targetSector.toByte(), targetKeyType.toByte()))
+        repeat(count) {
+            bleRepository.sendCommand(
+                ChameleonCommands.MF1_NESTED_ACQUIRE,
+                data = byteArrayOf(targetSector.toByte(), targetKeyType.toByte())
+            )
 
             // Placeholder: no real device response wiring yet.
             // Fill with zeros so the pipeline compiles; nestedRecover will likely fail until real data is used.
             // Expected per record: [nt_enc:4][nr_enc:4]
-            off += 8
         }
 
         return buf
-    }
-
-    private fun kotlinx.coroutines.flow.FlowCollector<Progress>.emitProgressCollecting(
-        sector: Int,
-        keyType: Int,
-        count: Int
-    ) {
-        try {
-            // FlowCollector.emit is suspend; this helper keeps call-sites neat.
-        } catch (_: Throwable) {
-            // no-op
-        }
     }
 
     /**

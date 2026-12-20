@@ -9,6 +9,7 @@ plugins {
 android {
     namespace = "com.chameleonultra.android"
     compileSdk = 35
+    ndkVersion = "27.0.12077973"
 
     defaultConfig {
         applicationId = "com.chameleonultra.android"
@@ -68,9 +69,10 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 
-    // Hilt
-    implementation(libs.hilt.android)
-    kapt(libs.hilt.compiler)
+     // Hilt
+     implementation(libs.hilt.android)
+     implementation(libs.androidx.hilt.navigation.compose)
+     kapt(libs.hilt.compiler)
 
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)

@@ -125,7 +125,7 @@ class NestedAttack @Inject constructor(
     /**
      * Acquire encrypted nonce from target sector using MF1_NESTED_ACQUIRE.
      *
-     * Command: 0x2006
+     * Command: 2006
      * Data: [sector: 1][key_type: 1]
      * Response: [nt_enc: 4][par: 1] (encrypted nonce + parity)
      */
@@ -134,7 +134,7 @@ class NestedAttack @Inject constructor(
             sector.toByte(),
             keyType.toByte()
         )
-        bleRepository.sendCommand(0x2006, data = data)
+        bleRepository.sendCommand(ChameleonCommands.MF1_NESTED_ACQUIRE, data = data)
 
         // In a real implementation, we would wait for and parse the response
         // For now, return placeholder data
@@ -147,7 +147,7 @@ class NestedAttack @Inject constructor(
      * Uses the known key to decrypt nonces and applies mfkey32v2 algorithm
      * to recover the target sector key.
      */
-    private fun recoverKeyFromNonce(
+    private suspend fun recoverKeyFromNonce(
         nonceData: ByteArray,
         knownKey: KnownKey
     ): ByteArray? {

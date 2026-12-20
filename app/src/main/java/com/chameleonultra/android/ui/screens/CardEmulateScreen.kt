@@ -63,20 +63,22 @@ fun CardEmulateScreen(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    (0..7).forEach { slot ->
-                        Button(
-                            onClick = { viewModel.selectSlot(slot) },
-                            enabled = !isEmulating,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = "$slot",
-                                style = MaterialTheme.typography.labelSmall
-                            )
+                (1..16).chunked(8).forEach { rowSlots ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowSlots.forEach { slot ->
+                            Button(
+                                onClick = { viewModel.selectSlot(slot) },
+                                enabled = !isEmulating,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "$slot",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                         }
                     }
                 }

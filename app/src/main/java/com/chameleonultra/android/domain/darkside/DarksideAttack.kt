@@ -112,7 +112,7 @@ class DarksideAttack @Inject constructor(
     /**
      * Collect a single authentication trace using MF1_DARKSIDE_ACQUIRE.
      *
-     * Command: 0x2004
+     * Command: 2004 (MF1_DARKSIDE_ACQUIRE)
      * Data: [sector: 1][key_type: 1]
      * Response: [nt: 4][nr_enc: 4][ar_enc: 4]
      */
@@ -121,7 +121,7 @@ class DarksideAttack @Inject constructor(
             sector.toByte(),
             keyType.toByte()
         )
-        bleRepository.sendCommand(0x2004, data = data)
+        bleRepository.sendCommand(ChameleonCommands.MF1_DARKSIDE_ACQUIRE, data = data)
 
         // In a real implementation, we would:
         // 1. Wait for the response from bleRepository.receivedData

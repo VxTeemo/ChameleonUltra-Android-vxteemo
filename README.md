@@ -1,6 +1,15 @@
 # ChameleonUltra Android
 
-A custom Android application for the [ChameleonUltra](https://github.com/RfidResearchGroup/ChameleonUltra) v2.0 that enables cloning MIFARE Classic cards **without leaking keys to third-party apps**.
+A custom Android application for the [ChameleonUltra](https://github.com/RfidResearchGroup/ChameleonUltra) adapted to the ported **v2.3.0 + 16-slot fork firmware** (`VxTeemo/ChameleonUltra-vxteemo`), enabling cloning MIFARE Classic cards **without leaking keys to third-party apps**.
+
+### Fork firmware adaptation
+
+- 16 card slots (UI slot numbers 1-16; firmware wire indexes 0-15)
+- Official v2.3.0 protocol commands (corrected frame format: no EOF byte)
+- Device Settings tab: firmware/model/battery info, slot type & HF/LF enable status, active slot switching
+- Auto slot polling: enable/disable, 100-5000 ms interval, per-slot skip mask (commands 1044-1051)
+- A+B long-press soft reboot toggle and configurable long-press threshold (1041/1042)
+- Button function mapping for A/B short & long press, including `TOGGLE_POLLING (6)` and `ENTER_DFU (7)`
 
 ## Features
 
@@ -9,7 +18,7 @@ A custom Android application for the [ChameleonUltra](https://github.com/RfidRes
 - **mfkey32 Key Recovery** — Recover unknown keys using the mfkey32v2 algorithm with detection logs
 - **Nested Attack** — Nested authentication attack for hardened MIFARE Classic cards
 - **Darkside Attack** — Darkside attack for super-hardened cards
-- **Card Emulation** — Emulate cloned cards in ChameleonUltra slots
+- **Card Emulation** — Emulate cloned cards in ChameleonUltra slots 1-16
 - **Local-First Security** — All keys stay on your device; nothing is sent to external servers
 
 ## Tech Stack
@@ -31,7 +40,7 @@ A custom Android application for the [ChameleonUltra](https://github.com/RfidRes
 - Android Studio Ladybug (2024.2.1) or newer
 - JDK 17
 - Android device with BLE support (Android 7.0+)
-- ChameleonUltra firmware v2.0+
+- Ported ChameleonUltra v2.3.0 firmware (`VxTeemo/ChameleonUltra-vxteemo`)
 
 ### Build
 
@@ -49,8 +58,9 @@ Or open in Android Studio and click **Run**.
 2. **Connect** — Tap a device to connect via BLE
 3. **Read Card** — Place a MIFARE Classic card on the ChameleonUltra and press "Read Card"
 4. **Recover Keys** (if needed) — Use mfkey32, nested, or darkside attacks to recover unknown keys
-5. **Save** — Save the card dump to a ChameleonUltra slot
+5. **Save** — Save the card dump to a ChameleonUltra slot (1-16)
 6. **Emulate** — Select a slot and start emulation
+7. **Settings** — Configure slots, auto polling, polling skip mask, A+B reboot and button functions
 
 ## Architecture
 
@@ -76,17 +86,17 @@ Or open in Android Studio and click **Run**.
 - `ChameleonProtocol` — Binary protocol parser (SOF=0x11, LRC, 16-bit BE frames)
 - `MfKey32Calculator` — mfkey32v2 key recovery algorithm
 - `NestedAttack` / `DarksideAttack` — Hardcard attack implementations
-- `CardReadScreen` / `CardEmulateScreen` / `KeyRecoveryScreen` — Compose UI screens
+- `CardReadScreen` / `CardEmulateScreen` / `KeyRecoveryScreen` / `DeviceControlScreen` — Compose UI screens
 
 ## Protocol
 
 The app uses the official ChameleonUltra binary protocol:
 
 ```
-[SOF: 0x11] [LRC1] [CMD: 2 BE] [STATUS: 2 BE] [LEN: 2 BE] [LRC2] [DATA: LEN] [LRC3] [EOF: 0x11]
+[SOF: 0x11] [LRC1] [CMD: 2 BE] [STATUS: 2 BE] [LEN: 2 BE] [LRC2] [DATA: LEN] [LRC3]
 ```
 
-Command constants are defined in `ChameleonCommands.kt` based on the [official Python CLI](https://github.com/RfidResearchGroup/ChameleonUltra/blob/main/software/script/chameleon_enum.py).
+Command constants are defined in `ChameleonCommands.kt` based on the [official Python CLI](https://github.com/RfidResearchGroup/ChameleonUltra/blob/main/software/script/chameleon_enum.py) plus fork commands 1044-1051.
 
 ## Contributing
 

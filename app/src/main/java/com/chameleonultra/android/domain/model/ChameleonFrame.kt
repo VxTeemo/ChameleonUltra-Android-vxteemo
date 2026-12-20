@@ -13,7 +13,7 @@ package com.chameleonultra.android.domain.model
  * [DATA: LEN bytes]
  * [LRC3: 1 byte]
  *
- * @param command — 16-bit код команды (например, 0x1000 = GET_APP_VERSION)
+ * @param command — 16-bit код команды (например, 1000 = GET_APP_VERSION)
  * @param status — 16-bit статус (0x0000 от клиента, от устройства — результат)
  * @param data — payload переменной длины (макс 512 байт)
  */

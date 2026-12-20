@@ -13,9 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.Nfc
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -44,6 +45,7 @@ import com.chameleonultra.android.domain.model.ConnectionState
 import com.chameleonultra.android.domain.model.LogEntry
 import com.chameleonultra.android.ui.screens.CardEmulateScreen
 import com.chameleonultra.android.ui.screens.CardReadScreen
+import com.chameleonultra.android.ui.screens.DeviceControlScreen
 import com.chameleonultra.android.ui.screens.KeyRecoveryScreen
 import com.chameleonultra.android.ui.theme.ChameleonUltraTheme
 
@@ -58,9 +60,10 @@ fun MainScreen(
 
     val tabs = listOf(
         "Device" to Icons.Default.Home,
-        "Read" to Icons.Default.Nfc,
-        "Emulate" to Icons.Default.Settings,
-        "Keys" to Icons.Default.Keyboard
+        "Read" to Icons.Default.Search,
+        "Emulate" to Icons.Default.Build,
+        "Keys" to Icons.Default.Lock,
+        "Settings" to Icons.Default.Settings
     )
 
     Scaffold(
@@ -93,6 +96,7 @@ fun MainScreen(
                 1 -> CardReadScreen(viewModel)
                 2 -> CardEmulateScreen(viewModel)
                 3 -> KeyRecoveryScreen(viewModel)
+                4 -> DeviceControlScreen()
             }
         }
     }
@@ -340,9 +344,9 @@ fun DeviceItem(
                 )
             }
             Text(
-                text = when (device) {
-                    is BleDevice.ChameleonUltra -> "Ultra"
-                    is BleDevice.ChameleonLite -> "Lite"
+                text = when (device.type) {
+                    BleDevice.Type.ULTRA -> "Ultra"
+                    BleDevice.Type.LITE -> "Lite"
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary

@@ -7,20 +7,12 @@ import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
 
 /**
- * Use case for reading a MIFARE Classic card.
- *
- * Flow:
- * 1. Scan for card (HF14A_SCAN)
- * 2. Read all sectors using known keys or default keys
- * 3. Return structured card data
+ * Read a MIFARE Classic card using the official v2.3.0 command set.
  */
 class CardReadUseCase @Inject constructor(
     private val bleRepository: BleRepository
 ) {
 
-    /**
-     * Progress state for card reading.
-     */
     sealed class Progress {
         data object Scanning : Progress()
         data class ReadingSector(val sector: Int, val total: Int) : Progress()
@@ -29,122 +21,163 @@ class CardReadUseCase @Inject constructor(
         data class Error(val message: String) : Progress()
     }
 
-    /**
-     * Default MIFARE Classic keys to try.
-     */
     companion object {
         val DEFAULT_KEYS = listOf(
             byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()),
             byteArrayOf(0xA0.toByte(), 0xA1.toByte(), 0xA2.toByte(), 0xA3.toByte(), 0xA4.toByte(), 0xA5.toByte()),
             byteArrayOf(0xD3.toByte(), 0xF7.toByte(), 0xD3.toByte(), 0xF7.toByte(), 0xD3.toByte(), 0xF7.toByte()),
-            byteArrayOf(0x00.toByte(), 0x00.toByte(), 0x00.toByte(), 0x00.toByte(), 0x00.toByte(), 0x00.toByte()),
+            byteArrayOf(0x00, 0x00, 0x00, 0x00, 0x00, 0x00),
             byteArrayOf(0xB0.toByte(), 0xB1.toByte(), 0xB2.toByte(), 0xB3.toByte(), 0xB4.toByte(), 0xB5.toByte()),
-            byteArrayOf(0x4D.toByte(), 0x49.toByte(), 0x46.toByte(), 0x41.toByte(), 0x52.toByte(), 0x45.toByte()), // "MIFARE"
+            byteArrayOf(0x4D, 0x49, 0x46, 0x41, 0x52, 0x45) // "MIFARE"
         )
     }
 
-    /**
-     * Read a MIFARE Classic card.
-     *
-     * @param knownKeys Optional list of known keys to try first
-     * @return Flow of progress updates with final card data
-     */
     fun execute(knownKeys: List<ByteArray> = emptyList()): Flow<Progress> = flow {
         try {
             emit(Progress.Scanning)
-
-            // Step 1: Scan for card
-            bleRepository.sendCommand(ChameleonCommands.HF14A_SCAN)
-            // In real implementation, parse response to get UID, SAK, ATQA
-
-            // Placeholder card data
-            val uid = byteArrayOf(0x12, 0x34, 0x56, 0x78)
-            val sak = 0x08.toByte()
-            val atqa = byteArrayOf(0x04, 0x00)
-
-            // Step 2: Read all sectors
-            val sectors = mutableListOf<Sector>()
-            val totalSectors = 16 // MIFARE 1K
-
-            for (sectorNum in 0 until totalSectors) {
-                emit(Progress.ReadingSector(sectorNum, totalSectors))
-
-                val sector = readSector(sectorNum, knownKeys)
-                sectors.add(sector)
+            val scan = bleRepository.request(ChameleonCommands.HF14A_SCAN, timeoutMs = 5000)
+            if (scan.status != ChameleonCommands.Status.HF_TAG_OK || scan.data.isEmpty()) {
+                emit(Progress.Error("No HF tag found (status=0x${scan.status.toString(16)})"))
+                return@flow
             }
 
-            val card = MifareCard(
-                uid = uid,
-                sak = sak,
-                atqa = atqa,
-                type = MifareCard.CardType.MIFARE_1K,
-                sectors = sectors
+            val parsed = parseScan(scan.data)
+            val type = detectCardType(parsed.sak)
+            val totalSectors = sectorCount(type)
+            val allKeys = (knownKeys + DEFAULT_KEYS)
+                .filter { it.size == 6 }
+                .distinctBy { key -> key.joinToString("") { "%02X".format(it) } }
+
+            val sectors = mutableListOf<Sector>()
+            for (sectorNum in 0 until totalSectors) {
+                emit(Progress.ReadingSector(sectorNum, totalSectors))
+                val blocksPerSector = if (sectorNum < 32) 4 else 16
+                val blockStart = blockIndexForSector(sectorNum)
+                val foundKey = findSectorKey(blockStart, allKeys)
+                val blocks = mutableListOf<Block>()
+
+                for (blockOffset in 0 until blocksPerSector) {
+                    val blockData = if (foundKey != null) {
+                        readBlock(blockStart + blockOffset, foundKey.first, foundKey.second)
+                    } else {
+                        null
+                    }
+                    blocks.add(Block(blockOffset, blockData ?: ByteArray(16)))
+                }
+
+                val trailer = blocks.lastOrNull()?.data
+                val keyA = trailer?.takeIf { it.size >= 16 }?.copyOfRange(0, 6)
+                val keyB = trailer?.takeIf { it.size >= 16 }?.copyOfRange(10, 16)
+                val accessBits = trailer?.takeIf { it.size >= 16 }?.copyOfRange(6, 10)
+                    ?: byteArrayOf(0xFF.toByte(), 0x07, 0x80.toByte(), 0x69)
+
+                sectors.add(
+                    Sector(
+                        number = sectorNum,
+                        blocks = blocks,
+                        keyA = keyA,
+                        keyB = keyB,
+                        accessBits = accessBits
+                    )
+                )
+            }
+
+            emit(
+                Progress.Success(
+                    MifareCard(
+                        uid = parsed.uid,
+                        sak = parsed.sak,
+                        atqa = parsed.atqa,
+                        type = type,
+                        sectors = sectors
+                    )
+                )
             )
-
-            emit(Progress.Success(card))
-
         } catch (e: Exception) {
             emit(Progress.Error("Card read failed: ${e.message}"))
         }
     }
 
-    /**
-     * Read a single sector using available keys.
-     */
-    private suspend fun readSector(sectorNum: Int, knownKeys: List<ByteArray>): Sector {
-        val blocks = mutableListOf<Block>()
-        var keyA: ByteArray? = null
-        var keyB: ByteArray? = null
-        val accessBits = byteArrayOf(0xFF.toByte(), 0x07.toByte(), 0x80.toByte(), 0x69.toByte())
+    private data class ScanData(
+        val uid: ByteArray,
+        val atqa: ByteArray,
+        val sak: Byte,
+        val ats: ByteArray
+    )
 
-        // Try to authenticate and read blocks
-        // For standard sectors (0-31), there are 4 blocks
-        // For large sectors (32-39), there are 16 blocks
-        val blocksPerSector = if (sectorNum < 32) 4 else 16
-
-        for (blockNum in 0 until blocksPerSector) {
-            val blockData = readBlock(sectorNum, blockNum, knownKeys)
-            blocks.add(Block(blockNum, blockData))
-        }
-
-        // The last block (trailer) contains keys and access bits
-        val trailerBlock = blocks.lastOrNull()
-        if (trailerBlock != null && trailerBlock.data.size == 16) {
-            // Extract keys from trailer block
-            keyA = trailerBlock.data.copyOfRange(0, 6)
-            keyB = trailerBlock.data.copyOfRange(10, 16)
-            accessBits = trailerBlock.data.copyOfRange(6, 10)
-        }
-
-        return Sector(
-            number = sectorNum,
-            blocks = blocks,
-            keyA = keyA,
-            keyB = keyB,
-            accessBits = accessBits
-        )
+    private fun parseScan(data: ByteArray): ScanData {
+        var offset = 0
+        val uidLen = data[offset++].toInt() and 0xFF
+        if (offset + uidLen + 4 > data.size) throw IllegalArgumentException("Invalid HF14A scan payload")
+        val uid = data.copyOfRange(offset, offset + uidLen)
+        offset += uidLen
+        val atqa = data.copyOfRange(offset, offset + 2)
+        offset += 2
+        val sak = data[offset++]
+        val atsLen = data[offset++].toInt() and 0xFF
+        if (offset + atsLen > data.size) throw IllegalArgumentException("Invalid ATS length")
+        val ats = data.copyOfRange(offset, offset + atsLen)
+        return ScanData(uid, atqa, sak, ats)
     }
 
-    /**
-     * Read a single block using available keys.
-     */
-    private suspend fun readBlock(sectorNum: Int, blockNum: Int, knownKeys: List<ByteArray>): ByteArray {
-        // Try each known key
-        val allKeys = knownKeys + DEFAULT_KEYS
+    private fun detectCardType(sak: Byte): MifareCard.CardType = when (sak.toInt() and 0xFF) {
+        0x09 -> MifareCard.CardType.MIFARE_MINI
+        0x08 -> MifareCard.CardType.MIFARE_1K
+        0x18 -> MifareCard.CardType.MIFARE_2K
+        0x38 -> MifareCard.CardType.MIFARE_4K
+        else -> MifareCard.CardType.MIFARE_1K
+    }
 
-        for (key in allKeys) {
-            // Send read command with key
-            val data = byteArrayOf(
-                sectorNum.toByte(),
-                blockNum.toByte(),
-                0x00, // Key A
-                *key
-            )
-            bleRepository.sendCommand(ChameleonCommands.MF1_READ_ONE_BLOCK, data = data)
-            // In real implementation, check response and return data
+    private fun sectorCount(type: MifareCard.CardType): Int = when (type) {
+        MifareCard.CardType.MIFARE_MINI -> 5
+        MifareCard.CardType.MIFARE_1K -> 16
+        MifareCard.CardType.MIFARE_2K -> 32
+        MifareCard.CardType.MIFARE_4K -> 40
+        MifareCard.CardType.UNKNOWN -> 16
+    }
+
+    private fun blockIndexForSector(sector: Int): Int {
+        return if (sector < 32) sector * 4 else 128 + (sector - 32) * 16
+    }
+
+    private suspend fun findSectorKey(
+        block: Int,
+        keys: List<ByteArray>
+    ): Pair<Int, ByteArray>? {
+        for (key in keys) {
+            for (keyType in intArrayOf(ChameleonCommands.MfcKeyType.A, ChameleonCommands.MfcKeyType.B)) {
+                val payload = byteArrayOf(keyType.toByte(), block.toByte(), *key)
+                val response = try {
+                    bleRepository.request(
+                        ChameleonCommands.MF1_AUTH_ONE_KEY_BLOCK,
+                        data = payload,
+                        timeoutMs = 1500
+                    )
+                } catch (_: Exception) {
+                    continue
+                }
+                if (response.status == ChameleonCommands.Status.HF_TAG_OK) {
+                    return keyType to key
+                }
+            }
         }
+        return null
+    }
 
-        // Return empty block if all keys failed
-        return ByteArray(16) { 0x00.toByte() }
+    private suspend fun readBlock(block: Int, keyType: Int, key: ByteArray): ByteArray? {
+        val payload = byteArrayOf(keyType.toByte(), block.toByte(), *key)
+        val response = try {
+            bleRepository.request(
+                ChameleonCommands.MF1_READ_ONE_BLOCK,
+                data = payload,
+                timeoutMs = 2000
+            )
+        } catch (_: Exception) {
+            return null
+        }
+        if (response.status != ChameleonCommands.Status.HF_TAG_OK || response.data.size < 16) {
+            return null
+        }
+        return response.data.copyOfRange(0, 16)
     }
 }

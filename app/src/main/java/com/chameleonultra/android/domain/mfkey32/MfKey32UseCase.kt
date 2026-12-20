@@ -106,9 +106,16 @@ class MfKey32UseCase @Inject constructor(
         val sectorKeys = mutableMapOf<Int, Pair<ByteArray?, ByteArray?>>()
 
         logs.forEach { log ->
-            val key = calculator.recoverKey(log)
+            val uidBytes = byteArrayOf(
+                ((log.uid ushr 24) and 0xFF).toByte(),
+                ((log.uid ushr 16) and 0xFF).toByte(),
+                ((log.uid ushr 8) and 0xFF).toByte(),
+                (log.uid and 0xFF).toByte()
+            )
+            val key = calculator.recoverKeys(listOf(log), uidBytes).firstOrNull()
             if (key != null) {
-                val current = sectorKeys.getOrDefault(log.sector, null to null)
+                val current: Pair<ByteArray?, ByteArray?> =
+                    sectorKeys[log.sector] ?: (null to null)
                 val updated = if (log.keyType == 0) {
                     key to current.second
                 } else {
